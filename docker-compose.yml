@@ -1,0 +1,64 @@
+# Local / self-hosted stack: PostgreSQL and the app (API + web UI + embedded workflow worker on one port).
+#   docker compose up --build            -> http://localhost:8095
+#   docker compose --profile worker up   -> also runs a dedicated worker process
+# Secrets come from .env (copy .env.example; the Start App scripts generate one for you).
+name: agentforge-ai
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: agentforge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agentforge}
+      POSTGRES_DB: agentforge
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentforge -d agentforge"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://agentforge:${POSTGRES_PASSWORD:-agentforge}@db:5432/agentforge
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env (see .env.example)}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      FRONTEND_URL: http://localhost:${AF_PORT:-8095}
+      BACKEND_URL: http://localhost:${AF_PORT:-8095}
+      # Plain http on localhost: allow the refresh cookie without the Secure flag.
+      COOKIE_SECURE: "false"
+      EMBEDDED_WORKER: ${EMBEDDED_WORKER:-true}
+    ports:
+      - "127.0.0.1:${AF_PORT:-8095}:8000"
+
+  worker:
+    profiles: ["worker"]
+    build: .
+    restart: unless-stopped
+    command: ["/app/start.sh", "worker"]
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      APP_ENV: production
+      SKIP_MIGRATIONS: "true"
+      DATABASE_URL: postgresql+psycopg://agentforge:${POSTGRES_PASSWORD:-agentforge}@db:5432/agentforge
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env (see .env.example)}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+
+volumes:
+  pgdata:

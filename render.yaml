@@ -1,0 +1,90 @@
+# Render Blueprint - FREE tier ($0): one Docker web service + one free Render PostgreSQL.
+# Dashboard: New -> Blueprint -> connect this repo -> Apply.
+#
+# Why one service: Render's free plan has web services and one PostgreSQL database, but no free
+# background workers or cron jobs. The web service therefore runs the workflow worker in-process
+# (EMBEDDED_WORKER=true). Jobs live in a durable PostgreSQL queue, so a restart or sleep loses nothing.
+# Redis is not used. To scale later, add a paid "worker" service with dockerCommand
+# "/app/start.sh worker" and set EMBEDDED_WORKER=false on the web service.
+#
+# Free-tier limits you should know (https://render.com/docs/free):
+#   * The web service sleeps after 15 minutes without traffic; the first request then takes ~1 minute.
+#     While it sleeps, queued runs and approval expiries wait; they continue when it wakes.
+#   * The free PostgreSQL database EXPIRES 30 days after creation (14-day grace period to upgrade,
+#     then it is deleted) and is capped at 1 GB. An account can have only ONE free database.
+#     If yours is already used, deploy render-external-db.yaml with a Neon/Supabase database instead.
+#   * No AI keys are needed to start. Without a key, workflows run on the clearly labelled
+#     "simulated" provider (no AI calls, no cost). Add OpenAI/Anthropic/Gemini keys per workspace in
+#     the app (encrypted at rest); providers bill you directly for real model usage.
+services:
+  - type: web
+    name: agentforge-ai
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: agentforge-db
+          property: connectionString
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: ENCRYPTION_KEY
+        generateValue: true
+      - key: EMBEDDED_WORKER
+        value: "true"
+      - key: WORKER_THREADS
+        value: "2"
+      # Render's proxy is the only client of the container.
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"
+      # Sized for the free database (97 connections max, 1 GB).
+      - key: DB_POOL_SIZE
+        value: "3"
+      - key: DB_MAX_OVERFLOW
+        value: "2"
+      - key: REGISTRATION_ENABLED
+        value: "true"
+      - key: SIMULATED_PROVIDER_ENABLED
+        value: "true"
+      - key: DEFAULT_AI_PROVIDER
+        value: simulated
+      # Conservative defaults for new workspaces (admins can lower them further in the app).
+      - key: DEFAULT_MONTHLY_COST_LIMIT_USD
+        value: "5"
+      - key: DEFAULT_MONTHLY_TOKEN_LIMIT
+        value: "1000000"
+      - key: DEFAULT_DAILY_EXECUTION_LIMIT
+        value: "100"
+      # Optional, server-wide AI keys shared by every workspace. Leave disabled for a public demo.
+      - key: PLATFORM_AI_KEYS_ENABLED
+        value: "false"
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      # Optional SMTP for password-reset emails.
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+
+databases:
+  - name: agentforge-db
+    plan: free
+    databaseName: agentforge
+    user: agentforge
+    postgresMajorVersion: "17"
+    # Only Render services in this account can connect; no public access.
+    ipAllowList: []

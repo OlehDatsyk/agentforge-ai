@@ -1,0 +1,70 @@
+# Render Blueprint - FREE tier ($0) with an EXTERNAL free PostgreSQL (no Render database).
+# Use this when your Render account already has its one free database, or when you want data to last
+# longer than Render's 30-day free database. Works with any PostgreSQL 14+, e.g. Neon Free
+# (0.5 GB, no expiry, no card) or Supabase Free.
+#
+# Render: New -> Blueprint -> this repo -> Blueprint Path: render-external-db.yaml -> paste DATABASE_URL -> Deploy.
+# The web service still sleeps after 15 minutes idle (first request then takes ~1 minute) and runs
+# the workflow worker in-process, as explained in render.yaml.
+services:
+  - type: web
+    name: agentforge-ai
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: production
+      # Paste your external database's connection string when Render asks (kept secret).
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: ENCRYPTION_KEY
+        generateValue: true
+      - key: EMBEDDED_WORKER
+        value: "true"
+      - key: WORKER_THREADS
+        value: "2"
+      # Render's proxy is the only client of the container.
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"
+      # Small pool for free external databases.
+      - key: DB_POOL_SIZE
+        value: "3"
+      - key: DB_MAX_OVERFLOW
+        value: "2"
+      - key: REGISTRATION_ENABLED
+        value: "true"
+      - key: SIMULATED_PROVIDER_ENABLED
+        value: "true"
+      - key: DEFAULT_AI_PROVIDER
+        value: simulated
+      # Conservative defaults for new workspaces (admins can lower them further in the app).
+      - key: DEFAULT_MONTHLY_COST_LIMIT_USD
+        value: "5"
+      - key: DEFAULT_MONTHLY_TOKEN_LIMIT
+        value: "1000000"
+      - key: DEFAULT_DAILY_EXECUTION_LIMIT
+        value: "100"
+      # Optional, server-wide AI keys shared by every workspace. Leave disabled for a public demo.
+      - key: PLATFORM_AI_KEYS_ENABLED
+        value: "false"
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      # Optional SMTP for password-reset emails.
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
